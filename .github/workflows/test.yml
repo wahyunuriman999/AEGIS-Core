@@ -41,3 +41,22 @@ jobs:
       - name: Run Kernel boot smoke test
         run: |
           python aegis/AEGIS-Runtime/kernel_runner.py --task "CI smoke test"
+
+      - name: Package the tested runtime without machine-specific generated files
+        if: matrix.python-version == '3.12'
+        run: |
+          mkdir -p "$RUNNER_TEMP/core"
+          git archive HEAD | tar -x -C "$RUNNER_TEMP/core"
+          cd "$RUNNER_TEMP/core"
+          python aegis/AEGIS-Compiler/build.py
+          python aegis/AEGIS-Runtime/kernel_runner.py --task "Archive smoke test"
+      - uses: actions/upload-artifact@v4
+        if: matrix.python-version == '3.12'
+        with:
+          name: aegis-core-source
+          path: |
+            ${{ runner.temp }}/core/
+            !**/__pycache__/**
+            !**/*.pyc
+            !**/runtime_image.json
+            !**/knowledge.graph.json
