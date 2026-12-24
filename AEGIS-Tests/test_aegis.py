@@ -30,6 +30,7 @@ class TestAegisArchitecture(unittest.TestCase):
     def setUpClass(cls):
         print("\n[TEST] Initializing AEGIS Test Environment...")
         cls.aegis_root = aegis_root
+        aegis_build.build_cognitive_pipeline()
         
     def test_1_knowledge_compiler(self):
         print("\n[TEST] Testing Knowledge Compiler (build.py)...")
@@ -41,17 +42,18 @@ class TestAegisArchitecture(unittest.TestCase):
         end_time = time.time()
         elapsed_ms = (end_time - start_time) * 1000
         
-        # Verify that the 3 output graphs exist
-        self.assertTrue(os.path.exists(os.path.join(self.aegis_root, 'runtime_image.json')))
-        self.assertTrue(os.path.exists(os.path.join(self.aegis_root, 'instruction_graph.json')))
-        self.assertTrue(os.path.exists(os.path.join(self.aegis_root, 'execution_graph.json')))
-        
-        # Validate JSON integrity
-        with open(os.path.join(self.aegis_root, 'runtime_image.json'), 'r') as f:
-            data = json.load(f)
-            self.assertEqual(data["kernel_version"], "v12.0.0-executable-kernel")
-            self.assertEqual(len(data["capabilities"]), 4)
-            
+        def read(name):
+            with open(os.path.join(self.aegis_root, name), encoding="utf-8") as stream:
+                return json.load(stream)
+
+        image = read("runtime_image.json")
+        graph = read("knowledge.graph.json")
+        self.assertEqual(image["kernel_version"], "v12.0.0-real-engine")
+        self.assertGreater(len(graph["nodes"]), 0)
+        self.assertEqual(image["memory_snapshot"]["L5_evolution"], f"nodes:{len(graph['nodes'])}")
+        sequence = read("instruction_graph.json")["sequence"]
+        self.assertEqual([s["opcode"] for s in sequence], [f"0x{i:02X}" for i in range(1, 12)])
+        self.assertEqual(sequence, kernel_runner.AegisVirtualMachine(self.aegis_root).dispatcher.pipeline_sequence)
         print(f"       -> SUCCESS: Compiled 3 Cognitive Graphs in {elapsed_ms:.2f} ms")
 
     def test_2_kernel_runtime(self):
@@ -61,16 +63,17 @@ class TestAegisArchitecture(unittest.TestCase):
         vm = kernel_runner.AegisVirtualMachine(self.aegis_root)
         vm.boot()
         
-        # Verify ISA is loaded correctly
-        self.assertEqual(len(vm.isa.get("sequence", [])), 9)
-        self.assertEqual(vm.isa["sequence"][0]["name"], "OBSERVE")
-        
+        sequence = vm.dispatcher.pipeline_sequence
+        self.assertEqual(len(sequence), 11)
+        self.assertEqual(sequence[0]["name"], "OBSERVE")
+        self.assertEqual(sequence[-1]["name"], "LEARN")
+
         # Execute the event loop
         vm.execute_event_loop("UNIT TEST DIAGNOSTIC TASK")
         
         end_time = time.time()
         elapsed_sec = (end_time - start_time)
-        print(f"       -> SUCCESS: Kernel executed 9-Tick Cognitive Pipeline in {elapsed_sec:.2f} seconds")
+        print(f"       -> SUCCESS: Kernel executed 11-Tick Cognitive Pipeline in {elapsed_sec:.2f} seconds")
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)
